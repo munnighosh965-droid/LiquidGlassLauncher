@@ -1,4 +1,8 @@
-<merge xmlns:android="http://schemas.android.com/apk/res/android">
+<de.markusfisch.android.pielauncher.widget.LiquidGlassLayout
+	xmlns:android="http://schemas.android.com/apk/res/android"
+	android:id="@+id/liquid_glass_root"
+	android:layout_width="match_parent"
+	android:layout_height="match_parent">
 	<de.markusfisch.android.pielauncher.widget.ScrollWithListenerView
 		android:id="@+id/content"
 		android:background="@color/bg_ui"
@@ -55,6 +59,18 @@
 					style="@style/PreferenceWithSeparator"
 					android:id="@+id/blur_menu"
 					android:text="@string/blur_menu_yes" />
+				<de.markusfisch.android.pielauncher.widget.PreferenceView
+					style="@style/PreferenceWithSeparator"
+					android:id="@+id/liquid_glass_mode"
+					android:text="@string/liquid_glass_refract" />
+				<de.markusfisch.android.pielauncher.widget.PreferenceView
+					style="@style/PreferenceWithSeparator"
+					android:id="@+id/liquid_glass_backdrop"
+					android:text="@string/liquid_glass_backdrop_glow" />
+				<de.markusfisch.android.pielauncher.widget.PreferenceView
+					style="@style/PreferenceWithSeparator"
+					android:id="@+id/liquid_glass_pick_image"
+					android:text="@string/liquid_glass_pick_image" />
 				<de.markusfisch.android.pielauncher.widget.PreferenceView
 					style="@style/PreferenceWithSeparator"
 					android:id="@+id/dead_zone"
@@ -180,4 +196,4 @@
 		android:drawableLeft="@drawable/ic_back"
 		android:drawableStart="@drawable/ic_back"
 		android:text="@string/preferences" />
-</merge>
+</de.markusfisch.android.pielauncher.widget.LiquidGlassLayout>

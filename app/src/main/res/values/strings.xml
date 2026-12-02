@@ -142,4 +142,14 @@
 	<string name="activity_not_enabled">Activity not enabled\n</string>
 	<string name="added_to_home_screen">Added %1$s</string>
 	<string name="removed_from_home_screen">Removed %1$s</string>
+	<string name="liquid_glass_mode">Liquid glass</string>
+	<string name="liquid_glass_refract">Refracting glass (Default)</string>
+	<string name="liquid_glass_frosted">Frosted glass</string>
+	<string name="liquid_glass_off">Off</string>
+	<string name="liquid_glass_backdrop">Glass background</string>
+	<string name="liquid_glass_backdrop_glow">Animated glow (Default)</string>
+	<string name="liquid_glass_backdrop_image">Cover image</string>
+	<string name="liquid_glass_backdrop_wallpaper">System wallpaper</string>
+	<string name="liquid_glass_pick_image"><big><font color="#ffffff">Choose glass image</font></big>\nSelect a custom background photo</string>
+	<string name="liquid_glass_image_failed">Could not load image</string>
 </resources>

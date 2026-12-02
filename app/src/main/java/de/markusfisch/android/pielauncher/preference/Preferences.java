@@ -12,6 +12,8 @@ import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.WindowManager;
 
+import de.markusfisch.android.pielauncher.graphics.LiquidGlassOptions;
+
 public class Preferences {
 	public static final int DEAD_ZONE_NONE = 0;
 	public static final int DEAD_ZONE_TOP = 1;
@@ -95,6 +97,8 @@ public class Preferences {
 	private static final String SPLIT_PIE_MENU = "split_pie_menu";
 	private static final String ADDITIONAL_TOUCH_MENU = "additional_touch_menu";
 	private static final String CIRCLE_SWAPS_MENUS = "circle_swaps";
+	private static final String LIQUID_GLASS_MODE = "liquid_glass_mode";
+	private static final String LIQUID_GLASS_BACKDROP = "liquid_glass_backdrop";
 
 	private final SharedPreferences preferences;
 	private final SystemSettings systemSettings;
@@ -133,6 +137,8 @@ public class Preferences {
 	private int splitPieMenu = ALTERNATE_MENU_NONE;
 	private int additionalTouchMenu = ALTERNATE_MENU_NONE;
 	private int circleSwapsMenus = ALTERNATE_MENU_NONE;
+	private int liquidGlassMode = LiquidGlassOptions.MODE_REFRACT;
+	private int liquidGlassBackdrop = LiquidGlassOptions.BACKDROP_GLOW;
 
 	public Preferences(Context context) {
 		Context appContext = context.getApplicationContext();
@@ -201,6 +207,10 @@ public class Preferences {
 				additionalTouchMenu);
 		circleSwapsMenus = preferences.getInt(CIRCLE_SWAPS_MENUS,
 				circleSwapsMenus);
+		liquidGlassMode = preferences.getInt(LIQUID_GLASS_MODE,
+				liquidGlassMode);
+		liquidGlassBackdrop = preferences.getInt(LIQUID_GLASS_BACKDROP,
+				liquidGlassBackdrop);
 	}
 
 	public boolean skipSetup() {
@@ -507,6 +517,28 @@ public class Preferences {
 	public void setCircleSwapsMenus(int circleSwapsMenus) {
 		this.circleSwapsMenus = circleSwapsMenus;
 		put(CIRCLE_SWAPS_MENUS, circleSwapsMenus).apply();
+	}
+
+	public int getLiquidGlassMode() {
+		return liquidGlassMode;
+	}
+
+	public void setLiquidGlassMode(int liquidGlassMode) {
+		this.liquidGlassMode = liquidGlassMode;
+		put(LIQUID_GLASS_MODE, liquidGlassMode).apply();
+	}
+
+	public int getLiquidGlassBackdrop() {
+		return liquidGlassBackdrop;
+	}
+
+	public void setLiquidGlassBackdrop(int liquidGlassBackdrop) {
+		this.liquidGlassBackdrop = liquidGlassBackdrop;
+		put(LIQUID_GLASS_BACKDROP, liquidGlassBackdrop).apply();
+	}
+
+	public boolean isReducedMotion() {
+		return systemSettings.getAnimatorDurationScale() <= 0f;
 	}
 
 	public float getAnimationDuration() {

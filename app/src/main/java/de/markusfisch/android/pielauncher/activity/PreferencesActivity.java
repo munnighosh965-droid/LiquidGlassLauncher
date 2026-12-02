@@ -1,9 +1,11 @@
 package de.markusfisch.android.pielauncher.activity;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -11,7 +13,9 @@ import android.os.Looper;
 import android.text.Html;
 import android.text.Spanned;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
@@ -25,16 +29,23 @@ import java.util.concurrent.Executors;
 import de.markusfisch.android.pielauncher.R;
 import de.markusfisch.android.pielauncher.app.PieLauncherApp;
 import de.markusfisch.android.pielauncher.graphics.BackgroundBlur;
+import de.markusfisch.android.pielauncher.graphics.LiquidGlassBackdropStore;
+import de.markusfisch.android.pielauncher.graphics.LiquidGlassOptions;
 import de.markusfisch.android.pielauncher.graphics.ToolbarBackground;
 import de.markusfisch.android.pielauncher.os.BatteryOptimization;
 import de.markusfisch.android.pielauncher.os.DefaultLauncher;
 import de.markusfisch.android.pielauncher.preference.Preferences;
 import de.markusfisch.android.pielauncher.view.SystemBars;
+import de.markusfisch.android.pielauncher.widget.LiquidGlassLayout;
+import de.markusfisch.android.pielauncher.widget.LiquidGlassUI;
 import de.markusfisch.android.pielauncher.widget.OptionsDialog;
+import de.markusfisch.android.pielauncher.widget.PreferenceView;
 import de.markusfisch.android.pielauncher.widget.ScrollWithListenerView;
+import de.markusfisch.android.pielauncher.widget.Toaster;
 
 public class PreferencesActivity extends Activity {
 	private static final String WELCOME = "welcome";
+	private static final int REQUEST_PICK_GLASS_IMAGE = 101;
 
 	private final Handler handler = new Handler(Looper.getMainLooper());
 	private final ExecutorService executor =
@@ -44,8 +55,13 @@ public class PreferencesActivity extends Activity {
 
 	private Preferences prefs;
 	private ToolbarBackground toolbarBackground;
+	private LiquidGlassLayout liquidGlassLayout;
+	private ScrollWithListenerView scrollView;
+	private TextView toolbar;
 	private View disableBatteryOptimizations;
 	private View defaultLauncherView;
+	private View skipButton;
+	private View welcomeView;
 	private boolean isWelcomeMode = false;
 
 	public static void startWelcome(Context context) {
@@ -73,8 +89,10 @@ public class PreferencesActivity extends Activity {
 				prefs.getBackgroundBlurRadius());
 		toolbarBackground = new ToolbarBackground(getResources());
 
-		TextView toolbar = findViewById(R.id.toolbar);
-		View skipButton = findViewById(R.id.skip);
+		liquidGlassLayout = findViewById(R.id.liquid_glass_root);
+		toolbar = findViewById(R.id.toolbar);
+		skipButton = findViewById(R.id.skip);
+		welcomeView = findViewById(R.id.welcome);
 
 		disableBatteryOptimizations = findViewById(
 				R.id.disable_battery_optimization);
@@ -96,7 +114,7 @@ public class PreferencesActivity extends Activity {
 			findViewById(R.id.hide_in_welcome_mode).setVisibility(View.GONE);
 		} else {
 			toolbar.setOnClickListener(v -> finish());
-			findViewById(R.id.welcome).setVisibility(View.GONE);
+			welcomeView.setVisibility(View.GONE);
 
 			skipButton.setVisibility(View.GONE);
 
@@ -107,12 +125,17 @@ public class PreferencesActivity extends Activity {
 		}
 
 		Window window = getWindow();
-		ScrollWithListenerView scrollView = findViewById(R.id.content);
+		scrollView = findViewById(R.id.content);
 		scrollView.setOnScrollPositionListener((int y, boolean scrollable) -> {
-			toolbar.setBackgroundColor(toolbarBackground.getColorForY(y));
+			toolbar.setBackgroundColor(
+					liquidGlassLayout != null && liquidGlassLayout.isGlassActive()
+							? 0 : toolbarBackground.getColorForY(y));
 			SystemBars.setNavigationBarColor(window,
-					scrollable ? toolbarBackground.backgroundColor : 0);
+					scrollable && (liquidGlassLayout == null ||
+							!liquidGlassLayout.hasOpaqueBackdrop())
+							? toolbarBackground.backgroundColor : 0);
 		});
+		initLiquidGlass();
 		SystemBars.addPaddingFromWindowInsets(toolbar, scrollView);
 		SystemBars.setTransparentSystemBars(window);
 	}
@@ -121,6 +144,7 @@ public class PreferencesActivity extends Activity {
 	protected void onResume() {
 		super.onResume();
 		setRequestedOrientation(prefs.getOrientation());
+		syncLiquidGlassState();
 
 		// These may change while this activity is shown.
 		boolean disableBatteryVisible = updateDisableBatteryOptimizations();
@@ -134,7 +158,8 @@ public class PreferencesActivity extends Activity {
 		// Ugly hack to hide the separator between these views when
 		// defaultLauncherView is invisible.
 		if (disableBatteryOptimizations.getVisibility() == View.VISIBLE &&
-				defaultLauncherView.getVisibility() == View.GONE) {
+				defaultLauncherView.getVisibility() == View.GONE &&
+				(liquidGlassLayout == null || !liquidGlassLayout.isGlassActive())) {
 			disableBatteryOptimizations.setBackgroundResource(0);
 		}
 	}
@@ -143,7 +168,31 @@ public class PreferencesActivity extends Activity {
 	protected void onDestroy() {
 		super.onDestroy();
 		unregisterBackCallback();
+		if (liquidGlassLayout != null) {
+			liquidGlassLayout.destroy();
+		}
 		executor.shutdownNow();
+	}
+
+	@Override
+	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+		super.onActivityResult(requestCode, resultCode, data);
+		if (requestCode == REQUEST_PICK_GLASS_IMAGE &&
+				resultCode == RESULT_OK &&
+				data != null &&
+				data.getData() != null) {
+			Uri uri = data.getData();
+			LiquidGlassBackdropStore.saveFromUriAsync(
+					this,
+					uri,
+					() -> {
+						prefs.setLiquidGlassBackdrop(
+								LiquidGlassOptions.BACKDROP_IMAGE);
+						updateLiquidGlassBackdropSummary();
+						syncLiquidGlassState();
+					},
+					() -> Toaster.toast(this, R.string.liquid_glass_image_failed));
+		}
 	}
 
 	private void registerBackCallback() {
@@ -201,6 +250,28 @@ public class PreferencesActivity extends Activity {
 		} else {
 			findViewById(R.id.blur_menu).setVisibility(View.GONE);
 		}
+		initPreference(R.id.liquid_glass_mode,
+				R.string.liquid_glass_mode,
+				PreferencesActivity::getLiquidGlassModeOptions,
+				() -> prefs.getLiquidGlassMode(),
+				(value) -> {
+					prefs.setLiquidGlassMode(value);
+					syncLiquidGlassState();
+				});
+		initPreference(R.id.liquid_glass_backdrop,
+				R.string.liquid_glass_backdrop,
+				PreferencesActivity::getLiquidGlassBackdropOptions,
+				() -> prefs.getLiquidGlassBackdrop(),
+				(value) -> {
+					prefs.setLiquidGlassBackdrop(value);
+					syncLiquidGlassState();
+					if (value == LiquidGlassOptions.BACKDROP_IMAGE &&
+							LiquidGlassBackdropStore.getBitmap(this) == null) {
+						launchImagePicker();
+					}
+				});
+		findViewById(R.id.liquid_glass_pick_image).setOnClickListener(
+				v -> launchImagePicker());
 		initPreference(R.id.dead_zone,
 				R.string.dead_zone,
 				PreferencesActivity::getDeadZoneOptions,
@@ -739,6 +810,157 @@ public class PreferencesActivity extends Activity {
 		map.put(Boolean.TRUE, R.string.force_relaunch_yes);
 		map.put(Boolean.FALSE, R.string.force_relaunch_no);
 		return map;
+	}
+
+	private static Map<Integer, Integer> getLiquidGlassModeOptions() {
+		Map<Integer, Integer> map = new LinkedHashMap<>();
+		map.put(LiquidGlassOptions.MODE_REFRACT, R.string.liquid_glass_refract);
+		map.put(LiquidGlassOptions.MODE_FROSTED, R.string.liquid_glass_frosted);
+		map.put(LiquidGlassOptions.MODE_OFF, R.string.liquid_glass_off);
+		return map;
+	}
+
+	private static Map<Integer, Integer> getLiquidGlassBackdropOptions() {
+		Map<Integer, Integer> map = new LinkedHashMap<>();
+		map.put(LiquidGlassOptions.BACKDROP_GLOW,
+				R.string.liquid_glass_backdrop_glow);
+		map.put(LiquidGlassOptions.BACKDROP_IMAGE,
+				R.string.liquid_glass_backdrop_image);
+		map.put(LiquidGlassOptions.BACKDROP_WALLPAPER,
+				R.string.liquid_glass_backdrop_wallpaper);
+		return map;
+	}
+
+	private void initLiquidGlass() {
+		if (liquidGlassLayout == null) {
+			return;
+		}
+		liquidGlassLayout.setRefractBackdropOnlyForBase(true);
+		liquidGlassLayout.registerGlassView(
+				toolbar,
+				24f,
+				false,
+				LiquidGlassLayout.LAYER_OVERLAY,
+				LiquidGlassUI.createToolbarResolver(12f, 10f, 24f));
+		liquidGlassLayout.addShapeProvider(out -> {
+			if (scrollView == null || scrollView.getChildCount() == 0) {
+				return;
+			}
+			View child0 = scrollView.getChildAt(0);
+			if (!(child0 instanceof ViewGroup)) {
+				return;
+			}
+			collectPreferenceGlassCards((ViewGroup) child0, out);
+		}, LiquidGlassLayout.LAYER_BASE);
+		syncLiquidGlassState();
+	}
+
+	private void collectPreferenceGlassCards(
+			ViewGroup group,
+			java.util.List<LiquidGlassLayout.GlassShape> out) {
+		int rootH = liquidGlassLayout.getHeight();
+		if (rootH <= 0) {
+			return;
+		}
+		float dp = getResources().getDisplayMetrics().density;
+		float insetX = 10f * dp;
+		float insetY = 3f * dp;
+		float cardRadius = 16f * dp;
+		int[] rootLoc = new int[2];
+		int[] itemLoc = new int[2];
+		liquidGlassLayout.getLocationInWindow(rootLoc);
+
+		for (int i = 0, n = group.getChildCount();
+				i < n && out.size() < LiquidGlassLayout.MAX_SHAPES; ++i) {
+			View child = group.getChildAt(i);
+			if (child.getVisibility() != View.VISIBLE) {
+				continue;
+			}
+			if (child == welcomeView || child instanceof PreferenceView ||
+					child == skipButton) {
+				int cw = child.getWidth();
+				int ch = child.getHeight();
+				if (cw <= 0 || ch <= 0) {
+					continue;
+				}
+				child.getLocationInWindow(itemLoc);
+				boolean isPill = child == skipButton;
+				float ix = isPill ? 0f : insetX;
+				float iy = isPill ? 0f : insetY;
+				float left = (itemLoc[0] - rootLoc[0]) + ix;
+				float top = (itemLoc[1] - rootLoc[1]) + iy;
+				float right = (itemLoc[0] - rootLoc[0]) + cw - ix;
+				float bottom = (itemLoc[1] - rootLoc[1]) + ch - iy;
+				if (bottom <= 0f || top >= rootH || right <= left || bottom <= top) {
+					continue;
+				}
+				LiquidGlassLayout.GlassShape shape = liquidGlassLayout.obtainShape();
+				shape.set(left, top, right, bottom,
+						isPill ? (bottom - top) * 0.5f : cardRadius, 1f, false);
+				out.add(shape);
+			} else if (child instanceof LinearLayout) {
+				collectPreferenceGlassCards((ViewGroup) child, out);
+			}
+		}
+	}
+
+	private void syncLiquidGlassState() {
+		if (liquidGlassLayout == null) {
+			return;
+		}
+		LiquidGlassUI.applyBackdropDim(liquidGlassLayout, 0.28f);
+		BackgroundBlur.setBlurRadius(getWindow(),
+				liquidGlassLayout.hasOpaqueBackdrop()
+						? 0 : prefs.getBackgroundBlurRadius());
+		boolean glassActive = liquidGlassLayout.isGlassActive();
+		LiquidGlassUI.setViewTransparentForGlass(scrollView, glassActive);
+		if (glassActive && toolbar != null) {
+			toolbar.setBackgroundColor(0);
+		}
+		if (scrollView != null && scrollView.getChildCount() > 0 &&
+				scrollView.getChildAt(0) instanceof ViewGroup) {
+			updatePreferenceCardBackgrounds(
+					(ViewGroup) scrollView.getChildAt(0), glassActive);
+		}
+	}
+
+	private static void updatePreferenceCardBackgrounds(
+			ViewGroup group,
+			boolean transparent) {
+		for (int i = 0, n = group.getChildCount(); i < n; ++i) {
+			View child = group.getChildAt(i);
+			if (child instanceof PreferenceView || child.getId() == R.id.skip) {
+				LiquidGlassUI.setViewTransparentForGlass(child, transparent);
+			} else if (child instanceof ViewGroup) {
+				updatePreferenceCardBackgrounds((ViewGroup) child, transparent);
+			}
+		}
+	}
+
+	private void updateLiquidGlassBackdropSummary() {
+		TextView tv = findViewById(R.id.liquid_glass_backdrop);
+		if (tv != null) {
+			Integer valueRes = getLiquidGlassBackdropOptions().get(
+					prefs.getLiquidGlassBackdrop());
+			if (valueRes != null) {
+				updatePreference(tv, R.string.liquid_glass_backdrop, valueRes);
+			}
+		}
+	}
+
+	@SuppressWarnings("deprecation")
+	private void launchImagePicker() {
+		Intent intent = new Intent(
+				Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT
+						? Intent.ACTION_OPEN_DOCUMENT
+						: Intent.ACTION_GET_CONTENT);
+		intent.addCategory(Intent.CATEGORY_OPENABLE);
+		intent.setType("image/*");
+		try {
+			startActivityForResult(intent, REQUEST_PICK_GLASS_IMAGE);
+		} catch (ActivityNotFoundException e) {
+			Toaster.toast(this, R.string.liquid_glass_image_failed);
+		}
 	}
 
 	private interface GetOptionsListener<T, G> {

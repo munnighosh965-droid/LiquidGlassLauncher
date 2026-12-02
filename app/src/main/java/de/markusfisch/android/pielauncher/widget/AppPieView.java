@@ -160,7 +160,13 @@ public class AppPieView extends View {
 	private final float textOffset;
 	private final float touchSlopSq;
 
+	private LiquidGlassLayout liquidGlassHost;
 	private Window window;
+	private float currentPieAlpha;
+	private float currentListAlpha;
+	private float currentEditAlpha;
+	private int currentShortcutsHeight;
+	private float currentEditGrabbedRadius;
 	private RenderNode pieRenderNode;
 	private RenderNode listRenderNode;
 	private RenderNode appShortcutsBackdropNode;
@@ -330,6 +336,16 @@ public class AppPieView extends View {
 		initTouchListener();
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
 			trackKeyboardApi30();
+		}
+	}
+
+	public void setLiquidGlassHost(LiquidGlassLayout host) {
+		this.liquidGlassHost = host;
+		if (host != null) {
+			host.addShapeProvider(
+					this::collectLiquidGlassShapes,
+					LiquidGlassLayout.LAYER_BASE);
+			host.addForegroundDrawer(this::drawGlassForeground);
 		}
 	}
 
@@ -508,8 +524,19 @@ public class AppPieView extends View {
 		float fEdit = fadeEdit.get(now, ad);
 		float fMax = easeSlowerIn(Math.max(fPie, Math.max(fList, fEdit)));
 
+		currentPieAlpha = fPie;
+		currentListAlpha = fList;
+		currentEditAlpha = fEdit;
+
+		boolean glassActive = isHostControllingGlass();
+		boolean opaqueBackdrop = glassActive && liquidGlassHost.hasOpaqueBackdrop();
 		int bbr = prefs.getBackgroundBlurRadius();
-		if (bbr > 0) {
+		if (opaqueBackdrop) {
+			if (currentBackgroundBlur != 0) {
+				BackgroundBlur.setBlurRadius(window, 0);
+				currentBackgroundBlur = 0;
+			}
+		} else if (bbr > 0) {
 			int blur = Math.round(fMax * bbr);
 			if (blur != currentBackgroundBlur) {
 				BackgroundBlur.setBlurRadius(window, blur);
@@ -557,14 +584,21 @@ public class AppPieView extends View {
 					appShortcutsExpandFrom = 0;
 				}
 			}
+			currentShortcutsHeight = shortcutsHeight;
 			updateAppShortcutsLayout(shortcutsHeight);
-			drawListWithShortcutBackdrop(listRenderNode, canvas);
-			invalidate |= drawAppShortcuts(canvas, fList, shortcutsHeight);
+			if (glassActive) {
+				drawRenderNode(listRenderNode, canvas);
+				invalidate |= updateAppShortcutsScroll(shortcutsHeight);
+			} else {
+				drawListWithShortcutBackdrop(listRenderNode, canvas);
+				invalidate |= drawAppShortcuts(canvas, fList, shortcutsHeight);
+			}
 		} else {
+			currentShortcutsHeight = 0;
 			drawRenderNode(listRenderNode, canvas);
 		}
 
-		invalidate |= drawEditor(canvas, fEdit);
+		invalidate |= drawEditor(canvas, fEdit, !glassActive);
 
 		if (invalidate) {
 			invalidate();
@@ -2111,10 +2145,7 @@ public class AppPieView extends View {
 		canvas.restore();
 	}
 
-	// Draw the shortcuts of the app that would be launched by pressing
-	// enter in a card at the bottom of the screen. If there are more
-	// shortcuts than fit, the card scrolls.
-	private boolean drawAppShortcuts(Canvas canvas, float f, int shortcutsHeight) {
+	private boolean updateAppShortcutsScroll(int shortcutsHeight) {
 		int contentHeight = appShortcuts.size() * appShortcutHeight +
 				appShortcutsVerticalPadding * 2;
 		maxAppShortcutsScrollY = Math.max(0, contentHeight - shortcutsHeight);
@@ -2125,17 +2156,34 @@ public class AppPieView extends View {
 		}
 		appShortcutsScrollY = clamp(appShortcutsScrollY, 0,
 				maxAppShortcutsScrollY);
+		return invalidate;
+	}
 
-		// Draw in view coordinates because the card doesn't scroll
-		// with the list.
+	// Draw the shortcuts of the app that would be launched by pressing
+	// enter in a card at the bottom of the screen. If there are more
+	// shortcuts than fit, the card scrolls.
+	private boolean drawAppShortcuts(Canvas canvas, float f, int shortcutsHeight) {
+		boolean invalidate = updateAppShortcutsScroll(shortcutsHeight);
 		int scrollY = getScrollY();
 		float radius = listPadding;
 		paintAppShortcuts.setAlpha(Math.round(f * alphaAppShortcuts));
 		canvas.drawRoundRect(appShortcutsCard, radius, radius,
 				paintAppShortcuts);
+		drawAppShortcutsContents(canvas, f, shortcutsHeight, scrollY, appShortcutsCard);
+		return invalidate;
+	}
 
+	private void drawAppShortcutsContents(
+			Canvas canvas,
+			float f,
+			int shortcutsHeight,
+			int scrollY,
+			RectF cardRect) {
+		int contentHeight = appShortcuts.size() * appShortcutHeight +
+				appShortcutsVerticalPadding * 2;
 		canvas.save();
-		canvas.clipRect(appShortcutsCard);
+		canvas.clipRect(cardRect);
+		paintList.setAlpha(Math.round(f * 255f));
 		paintAppShortcutText.setAlpha(Math.round(f * alphaText));
 		int x = appShortcutsRect.left + listPadding;
 		int y = appShortcutsRect.top + appShortcutsVerticalPadding -
@@ -2180,7 +2228,6 @@ public class AppPieView extends View {
 			canvas.drawRoundRect(appShortcutsThumb, spaceBetween,
 					spaceBetween, paintAppShortcutsThumb);
 		}
-		return invalidate;
 	}
 
 	private int getBottomInset() {
@@ -2238,7 +2285,7 @@ public class AppPieView extends View {
 		}
 	}
 
-	private boolean drawEditor(Canvas canvas, float f) {
+	private boolean drawEditor(Canvas canvas, float f, boolean drawActions) {
 		if (f <= 0) {
 			return false;
 		}
@@ -2259,8 +2306,8 @@ public class AppPieView extends View {
 		}
 
 		boolean invalidate = f < 1f;
+		float r = actionSize;
 		if (hasIcon) {
-			float r = actionSize;
 			float ad = prefs.getAnimationDuration();
 			if (ad > 0) {
 				long now = SystemClock.uptimeMillis();
@@ -2270,19 +2317,10 @@ public class AppPieView extends View {
 				}
 				r *= t;
 			}
-			drawAction(canvas, iconRemove, iconStartRect, r);
-			drawAction(canvas, PieLauncherApp.iconPack.hasPacks()
-					? iconEdit : iconHide, iconCenterRect, r);
-			drawAction(canvas, iconDetails, iconEndRect, r);
-		} else {
-			drawAction(canvas, iconChangeTwist, iconChangeTwistRect);
-			drawAction(canvas, iconChangeIconScale, iconChangeIconScaleRect);
-			drawAction(canvas, iconChangeRadius, iconChangeRadiusRect);
-			drawAction(canvas, iconAdd, iconStartRect);
-			drawAction(canvas, hasSecondaryMenu()
-					? iconSplitPie
-					: iconPreferences, iconCenterRect);
-			drawAction(canvas, iconDone, iconEndRect);
+		}
+		currentEditGrabbedRadius = r;
+		if (drawActions) {
+			drawEditorActions(canvas, hasIcon, r, true);
 		}
 
 		int centerX = viewWidth >> 1;
@@ -2297,6 +2335,31 @@ public class AppPieView extends View {
 
 		// Invoke drawSmoothed() first to make sure it's always run.
 		return pieMenu.drawSmoothed(canvas) || invalidate;
+	}
+
+	private void drawEditorActions(
+			Canvas canvas,
+			boolean hasIcon,
+			float grabbedRadius,
+			boolean drawDropCircle) {
+		if (hasIcon) {
+			drawAction(canvas, iconRemove, iconStartRect,
+					drawDropCircle ? grabbedRadius : 0f);
+			drawAction(canvas, PieLauncherApp.iconPack.hasPacks()
+					? iconEdit : iconHide, iconCenterRect,
+					drawDropCircle ? grabbedRadius : 0f);
+			drawAction(canvas, iconDetails, iconEndRect,
+					drawDropCircle ? grabbedRadius : 0f);
+		} else {
+			drawAction(canvas, iconChangeTwist, iconChangeTwistRect);
+			drawAction(canvas, iconChangeIconScale, iconChangeIconScaleRect);
+			drawAction(canvas, iconChangeRadius, iconChangeRadiusRect);
+			drawAction(canvas, iconAdd, iconStartRect);
+			drawAction(canvas, hasSecondaryMenu()
+					? iconSplitPie
+					: iconPreferences, iconCenterRect);
+			drawAction(canvas, iconDone, iconEndRect);
+		}
 	}
 
 	private boolean hasSecondaryMenu() {
@@ -2577,19 +2640,104 @@ public class AppPieView extends View {
 				: l - i; // Return number of trailing spaces.
 	}
 
+	private boolean isHostControllingGlass() {
+		return liquidGlassHost != null && liquidGlassHost.isGlassActive();
+	}
+
+	private void collectLiquidGlassShapes(List<LiquidGlassLayout.GlassShape> out) {
+		if (!isHostControllingGlass()) {
+			return;
+		}
+		if (mode == MODE_PIE && currentPieAlpha > 0.02f &&
+				pieMenu.getCenterX() >= 0 && pieMenu.getCenterY() >= 0) {
+			float cx = pieMenu.getCenterX();
+			float cy = pieMenu.getCenterY() - getScrollY();
+			float d = Math.max(44f * dp, radius * 0.54f) *
+					(0.65f + 0.35f * currentPieAlpha);
+			float half = d * 0.5f;
+			LiquidGlassLayout.GlassShape hub = liquidGlassHost.obtainShape();
+			hub.set(cx - half, cy - half, cx + half, cy + half,
+					half, currentPieAlpha, true);
+			out.add(hub);
+		} else if (mode == MODE_LIST && appShortcutsVisible &&
+				currentListAlpha > 0.02f && !appShortcutsRect.isEmpty()) {
+			LiquidGlassLayout.GlassShape card = liquidGlassHost.obtainShape();
+			card.set(appShortcutsRect.left, appShortcutsRect.top,
+					appShortcutsRect.right, appShortcutsRect.bottom,
+					listPadding, currentListAlpha, false);
+			out.add(card);
+		} else if (mode == MODE_EDIT && currentEditAlpha > 0.02f) {
+			boolean hasIcon = grabbedIcon != null;
+			float r = hasIcon
+					? Math.max(actionSize * 0.5f, currentEditGrabbedRadius)
+					: actionSize;
+			if (r > 1f) {
+				addCircleGlassShape(out, iconStartRect, r, currentEditAlpha);
+				addCircleGlassShape(out, iconCenterRect, r, currentEditAlpha);
+				addCircleGlassShape(out, iconEndRect, r, currentEditAlpha);
+				if (!hasIcon) {
+					addCircleGlassShape(out, iconChangeTwistRect, r, currentEditAlpha);
+					addCircleGlassShape(out, iconChangeIconScaleRect, r, currentEditAlpha);
+					addCircleGlassShape(out, iconChangeRadiusRect, r, currentEditAlpha);
+				}
+			}
+		}
+	}
+
+	private void addCircleGlassShape(
+			List<LiquidGlassLayout.GlassShape> out,
+			Rect rect,
+			float r,
+			float alpha) {
+		if (out.size() >= LiquidGlassLayout.MAX_SHAPES || rect.isEmpty()) {
+			return;
+		}
+		float cx = rect.centerX();
+		float cy = rect.centerY();
+		LiquidGlassLayout.GlassShape s = liquidGlassHost.obtainShape();
+		s.set(cx - r, cy - r, cx + r, cy + r, r, alpha, true);
+		out.add(s);
+	}
+
+	private void drawGlassForeground(Canvas canvas) {
+		if (!isHostControllingGlass()) {
+			return;
+		}
+		if (mode == MODE_LIST && appShortcutsVisible &&
+				currentListAlpha > 0.02f &&
+				appShortcuts != null &&
+				currentShortcutsHeight > 0) {
+			appShortcutsCard.set(appShortcutsRect);
+			drawAppShortcutsContents(canvas, currentListAlpha,
+					currentShortcutsHeight, 0, appShortcutsCard);
+		} else if (mode == MODE_EDIT && currentEditAlpha > 0.02f) {
+			boolean hasIcon = grabbedIcon != null;
+			paintPressed.setAlpha(Math.round(currentEditAlpha * alphaPressed));
+			paintAction.setAlpha(Math.round(currentEditAlpha * 255f));
+			drawEditorActions(canvas, hasIcon, currentEditGrabbedRadius, false);
+		}
+	}
+
 	private void darkenBackground(Canvas canvas, float f) {
 		int max = (translucentBackgroundColor >> 24) & 0xff;
 		if (mode == MODE_PIE && prefs.darkenBackground() ==
 				Preferences.DARKEN_BACKGROUND_LIGHT) {
 			max /= 2;
 		}
+		boolean opaqueBackdrop = liquidGlassHost != null &&
+				liquidGlassHost.hasOpaqueBackdrop();
+		if (opaqueBackdrop) {
+			max = Math.round(max * 0.62f);
+		}
 		int alpha = Math.round(f * max);
 		if (alpha == 0) {
-			canvas.drawColor(0, PorterDuff.Mode.CLEAR);
+			if (!opaqueBackdrop) {
+				canvas.drawColor(0, PorterDuff.Mode.CLEAR);
+			}
 		} else {
 			canvas.drawColor(
 					(alpha << 24) | (translucentBackgroundColor & 0xffffff),
-					PorterDuff.Mode.SRC);
+					opaqueBackdrop ? PorterDuff.Mode.SRC_OVER : PorterDuff.Mode.SRC);
 		}
 	}
 

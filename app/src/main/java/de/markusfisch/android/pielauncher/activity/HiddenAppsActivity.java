@@ -38,6 +38,8 @@ import de.markusfisch.android.pielauncher.graphics.BackgroundBlur;
 import de.markusfisch.android.pielauncher.graphics.ToolbarBackground;
 import de.markusfisch.android.pielauncher.view.SystemBars;
 import de.markusfisch.android.pielauncher.widget.Dialog;
+import de.markusfisch.android.pielauncher.widget.LiquidGlassLayout;
+import de.markusfisch.android.pielauncher.widget.LiquidGlassUI;
 import de.markusfisch.android.pielauncher.widget.Toaster;
 
 public class HiddenAppsActivity extends Activity {
@@ -46,6 +48,9 @@ public class HiddenAppsActivity extends Activity {
 			Executors.newSingleThreadExecutor();
 
 	private ToolbarBackground toolbarBackground;
+	private LiquidGlassLayout liquidGlassLayout;
+	private View toolbar;
+	private View emptyView;
 	private View progressView;
 	private ListView listView;
 	private HiddenAppsAdapter adapter;
@@ -71,11 +76,14 @@ public class HiddenAppsActivity extends Activity {
 		BackgroundBlur.setBlurRadius(getWindow(),
 				PieLauncherApp.getPrefs(this).getBackgroundBlurRadius());
 		toolbarBackground = new ToolbarBackground(getResources());
-		View toolbar = findViewById(R.id.toolbar);
+		liquidGlassLayout = findViewById(R.id.liquid_glass_root);
+		toolbar = findViewById(R.id.toolbar);
 		toolbar.setOnClickListener(v -> finish());
+		emptyView = findViewById(R.id.no_hidden_apps);
 		progressView = findViewById(R.id.progress);
 
 		initListView();
+		initLiquidGlass();
 
 		Window window = getWindow();
 		listView.setOnScrollListener(new AbsListView.OnScrollListener() {
@@ -94,12 +102,16 @@ public class HiddenAppsActivity extends Activity {
 					View child = view.getChildAt(firstVisibleItem);
 					y = child.getTop() - view.getPaddingTop();
 				}
-				toolbar.setBackgroundColor(toolbarBackground.getColorForY(y));
+				toolbar.setBackgroundColor(
+						liquidGlassLayout != null && liquidGlassLayout.isGlassActive()
+								? 0 : toolbarBackground.getColorForY(y));
 			}
 		});
 		SystemBars.addPaddingFromWindowInsets(toolbar, listView);
 		SystemBars.setTransparentSystemBars(window);
-		SystemBars.setNavigationBarColor(window, toolbarBackground.backgroundColor);
+		SystemBars.setNavigationBarColor(window,
+				liquidGlassLayout != null && liquidGlassLayout.hasOpaqueBackdrop()
+						? 0 : toolbarBackground.backgroundColor);
 	}
 
 	@Override
@@ -133,6 +145,7 @@ public class HiddenAppsActivity extends Activity {
 	@Override
 	protected void onResume() {
 		super.onResume();
+		syncLiquidGlassState();
 		loadHiddenApps(); // Because the list may have changed.
 	}
 
@@ -149,7 +162,57 @@ public class HiddenAppsActivity extends Activity {
 	@Override
 	protected void onDestroy() {
 		super.onDestroy();
+		if (liquidGlassLayout != null) {
+			liquidGlassLayout.destroy();
+		}
 		executor.shutdownNow();
+	}
+
+	private void initLiquidGlass() {
+		if (liquidGlassLayout == null) {
+			return;
+		}
+		liquidGlassLayout.setRefractBackdropOnlyForBase(true);
+		liquidGlassLayout.registerGlassView(
+				toolbar,
+				24f,
+				false,
+				LiquidGlassLayout.LAYER_OVERLAY,
+				LiquidGlassUI.createToolbarResolver(12f, 10f, 24f));
+		liquidGlassLayout.registerGlassView(
+				progressView,
+				22f,
+				false,
+				LiquidGlassLayout.LAYER_OVERLAY,
+				LiquidGlassUI.createCenteredCardResolver(96f, 96f, 22f));
+		liquidGlassLayout.registerGlassView(
+				emptyView,
+				22f,
+				false,
+				LiquidGlassLayout.LAYER_BASE,
+				LiquidGlassUI.createCenteredCardResolver(220f, 72f, 22f));
+		liquidGlassLayout.addShapeProvider(
+				out -> LiquidGlassUI.collectVisibleChildCards(
+						liquidGlassLayout, listView, out, 11, 10f, 3f, 16f),
+				LiquidGlassLayout.LAYER_BASE);
+		syncLiquidGlassState();
+	}
+
+	private void syncLiquidGlassState() {
+		if (liquidGlassLayout == null) {
+			return;
+		}
+		LiquidGlassUI.applyBackdropDim(liquidGlassLayout, 0.28f);
+		BackgroundBlur.setBlurRadius(getWindow(),
+				liquidGlassLayout.hasOpaqueBackdrop()
+						? 0 : PieLauncherApp.getPrefs(this).getBackgroundBlurRadius());
+		boolean glassActive = liquidGlassLayout.isGlassActive();
+		LiquidGlassUI.setViewTransparentForGlass(listView, glassActive);
+		LiquidGlassUI.setViewTransparentForGlass(emptyView, glassActive);
+		LiquidGlassUI.setViewTransparentForGlass(progressView, glassActive);
+		if (glassActive && toolbar != null) {
+			toolbar.setBackgroundColor(0);
+		}
 	}
 
 	private void initListView() {

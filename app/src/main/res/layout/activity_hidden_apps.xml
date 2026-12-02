@@ -1,5 +1,8 @@
-<merge
-	xmlns:android="http://schemas.android.com/apk/res/android">
+<de.markusfisch.android.pielauncher.widget.LiquidGlassLayout
+	xmlns:android="http://schemas.android.com/apk/res/android"
+	android:id="@+id/liquid_glass_root"
+	android:layout_width="match_parent"
+	android:layout_height="match_parent">
 	<ListView
 		android:id="@+id/apps"
 		android:background="@color/bg_ui"
@@ -40,4 +43,4 @@
 		android:drawableLeft="@drawable/ic_back"
 		android:drawableStart="@drawable/ic_back"
 		android:text="@string/hidden_apps" />
-</merge>
+</de.markusfisch.android.pielauncher.widget.LiquidGlassLayout>

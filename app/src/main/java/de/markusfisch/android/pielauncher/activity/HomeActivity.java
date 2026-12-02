@@ -28,12 +28,14 @@ import de.markusfisch.android.pielauncher.preference.Preferences;
 import de.markusfisch.android.pielauncher.view.SoftKeyboard;
 import de.markusfisch.android.pielauncher.view.SystemBars;
 import de.markusfisch.android.pielauncher.widget.AppPieView;
+import de.markusfisch.android.pielauncher.widget.LiquidGlassLayout;
 
 public class HomeActivity extends Activity {
 	private Preferences prefs;
 	private SoftKeyboard kb;
 	private GestureDetector gestureDetector;
 	private ToolbarBackground toolbarBackground;
+	private LiquidGlassLayout liquidGlassLayout;
 	private AppPieView pieView;
 	private EditText searchInput;
 	private ImageView prefsButton;
@@ -92,10 +94,12 @@ public class HomeActivity extends Activity {
 		}
 
 		toolbarBackground = new ToolbarBackground(getResources());
+		liquidGlassLayout = findViewById(R.id.liquid_glass_root);
 		pieView = findViewById(R.id.pie);
 		searchInput = findViewById(R.id.search);
 		prefsButton = findViewById(R.id.preferences);
 
+		initLiquidGlass();
 		initPieView();
 		initPrefsButton();
 		initSearchInput();
@@ -205,6 +209,9 @@ public class HomeActivity extends Activity {
 	@Override
 	protected void onResume() {
 		super.onResume();
+		if (liquidGlassLayout != null) {
+			liquidGlassLayout.syncFromPreferences();
+		}
 		updateSystemBars();
 		if (showAllAppsOnResume) {
 			showAllApps();
@@ -227,7 +234,70 @@ public class HomeActivity extends Activity {
 			pieView.endEditMode();
 		}
 		PieLauncherApp.apps.setUpdateListener(null);
+		if (liquidGlassLayout != null) {
+			liquidGlassLayout.destroy();
+		}
 		super.onDestroy();
+	}
+
+	private void initLiquidGlass() {
+		if (liquidGlassLayout == null) {
+			return;
+		}
+		pieView.setLiquidGlassHost(liquidGlassLayout);
+		liquidGlassLayout.registerGlassView(
+				searchInput,
+				24f,
+				false,
+				LiquidGlassLayout.LAYER_BASE,
+				(target, root, outRect, outRadiusPx) -> {
+					int w = target.getWidth();
+					int h = target.getHeight();
+					if (w <= 0 || h <= 0) {
+						return false;
+					}
+					float dp = root.getResources().getDisplayMetrics().density;
+					float padTop = target.getPaddingTop();
+					float padBottom = target.getPaddingBottom();
+					float centerY = (padTop + (h - padBottom)) * 0.5f;
+					float pillHalfH = Math.max(22f * dp, (h - padTop - padBottom) * 0.5f + 10f * dp);
+					float left = 16f * dp;
+					float right = root.getWidth() - 16f * dp;
+					if (prefsButton.getVisibility() == View.VISIBLE &&
+							prefsButton.getLeft() > left + 40f * dp) {
+						right = prefsButton.getLeft() - 8f * dp;
+					}
+					if (right <= left) {
+						return false;
+					}
+					outRect.set(left, centerY - pillHalfH, right, centerY + pillHalfH);
+					outRadiusPx[0] = pillHalfH;
+					return true;
+				});
+		liquidGlassLayout.registerGlassView(
+				prefsButton,
+				24f,
+				true,
+				LiquidGlassLayout.LAYER_BASE,
+				(target, root, outRect, outRadiusPx) -> {
+					int w = target.getWidth();
+					int h = target.getHeight();
+					if (w <= 0 || h <= 0) {
+						return false;
+					}
+					float dp = root.getResources().getDisplayMetrics().density;
+					float inset = 4f * dp;
+					float left = target.getLeft() + inset;
+					float top = target.getTop() + inset;
+					float right = target.getRight() - inset;
+					float bottom = target.getBottom() - inset;
+					if (right <= left || bottom <= top) {
+						return false;
+					}
+					outRect.set(left, top, right, bottom);
+					outRadiusPx[0] = Math.min(right - left, bottom - top) * 0.5f;
+					return true;
+				});
 	}
 
 	private void initPieView() {
@@ -250,7 +320,8 @@ public class HomeActivity extends Activity {
 					hideKeyboadAndPrefsButton();
 				}
 				searchInput.setBackgroundColor(
-						toolbarBackground.getColorForY(y));
+						liquidGlassLayout != null && liquidGlassLayout.isGlassActive()
+								? 0 : toolbarBackground.getColorForY(y));
 			}
 
 			@Override

@@ -34,6 +34,8 @@ import de.markusfisch.android.pielauncher.graphics.ToolbarBackground;
 import de.markusfisch.android.pielauncher.view.SoftKeyboard;
 import de.markusfisch.android.pielauncher.view.SystemBars;
 import de.markusfisch.android.pielauncher.widget.Dialog;
+import de.markusfisch.android.pielauncher.widget.LiquidGlassLayout;
+import de.markusfisch.android.pielauncher.widget.LiquidGlassUI;
 import de.markusfisch.android.pielauncher.widget.OptionsDialog;
 import de.markusfisch.android.pielauncher.widget.Toaster;
 
@@ -50,6 +52,8 @@ public class PickIconActivity extends Activity {
 
 	private SoftKeyboard kb;
 	private ToolbarBackground toolbarBackground;
+	private LiquidGlassLayout liquidGlassLayout;
+	private View toolbar;
 	private View progressView;
 	private String iconPackPackageName;
 	private GridView gridView;
@@ -109,7 +113,8 @@ public class PickIconActivity extends Activity {
 				PieLauncherApp.getPrefs(this).getBackgroundBlurRadius());
 		kb = new SoftKeyboard(this);
 		toolbarBackground = new ToolbarBackground(getResources());
-		View toolbar = findViewById(R.id.toolbar);
+		liquidGlassLayout = findViewById(R.id.liquid_glass_root);
+		toolbar = findViewById(R.id.toolbar);
 		progressView = findViewById(R.id.progress);
 
 		iconPackPackageName = PieLauncherApp.iconPack
@@ -131,6 +136,7 @@ public class PickIconActivity extends Activity {
 		initHide(componentName);
 		initReset(componentName);
 		initSwitchPack();
+		initLiquidGlass();
 
 		Window window = getWindow();
 		gridView.setOnScrollListener(new AbsListView.OnScrollListener() {
@@ -152,19 +158,67 @@ public class PickIconActivity extends Activity {
 						kb.hideFrom(searchInput);
 					}
 				}
-				toolbar.setBackgroundColor(toolbarBackground.getColorForY(y));
+				toolbar.setBackgroundColor(
+						liquidGlassLayout != null && liquidGlassLayout.isGlassActive()
+								? 0 : toolbarBackground.getColorForY(y));
 			}
 		});
 		SystemBars.addPaddingFromWindowInsets(toolbar, gridView);
 		SystemBars.setTransparentSystemBars(window);
 		SystemBars.setNavigationBarColor(window,
-				toolbarBackground.backgroundColor);
+				liquidGlassLayout != null && liquidGlassLayout.hasOpaqueBackdrop()
+						? 0 : toolbarBackground.backgroundColor);
+	}
+
+	@Override
+	protected void onResume() {
+		super.onResume();
+		syncLiquidGlassState();
 	}
 
 	@Override
 	protected void onDestroy() {
 		super.onDestroy();
+		if (liquidGlassLayout != null) {
+			liquidGlassLayout.destroy();
+		}
 		executor.shutdownNow();
+	}
+
+	private void initLiquidGlass() {
+		if (liquidGlassLayout == null) {
+			return;
+		}
+		liquidGlassLayout.setRefractBackdropOnlyForBase(false);
+		liquidGlassLayout.registerGlassView(
+				toolbar,
+				24f,
+				false,
+				LiquidGlassLayout.LAYER_BASE,
+				LiquidGlassUI.createToolbarResolver(0f, 10f, 24f));
+		liquidGlassLayout.registerGlassView(
+				progressView,
+				22f,
+				false,
+				LiquidGlassLayout.LAYER_BASE,
+				LiquidGlassUI.createCenteredCardResolver(96f, 96f, 22f));
+		syncLiquidGlassState();
+	}
+
+	private void syncLiquidGlassState() {
+		if (liquidGlassLayout == null) {
+			return;
+		}
+		LiquidGlassUI.applyBackdropDim(liquidGlassLayout, 0.28f);
+		BackgroundBlur.setBlurRadius(getWindow(),
+				liquidGlassLayout.hasOpaqueBackdrop()
+						? 0 : PieLauncherApp.getPrefs(this).getBackgroundBlurRadius());
+		boolean glassActive = liquidGlassLayout.isGlassActive();
+		LiquidGlassUI.setViewTransparentForGlass(gridView, glassActive);
+		LiquidGlassUI.setViewTransparentForGlass(progressView, glassActive);
+		if (glassActive && toolbar != null) {
+			toolbar.setBackgroundColor(0);
+		}
 	}
 
 	private void initGridView(ComponentName componentName) {
@@ -225,7 +279,7 @@ public class PickIconActivity extends Activity {
 	}
 
 	private void askToRestore(ComponentName componentName) {
-		new AlertDialog.Builder(this)
+		Dialog.newDialog(this)
 				.setTitle(R.string.change_icon)
 				.setMessage(R.string.want_to_restore_icon)
 				.setPositiveButton(android.R.string.ok, (d, w) -> {

@@ -284,6 +284,7 @@ public class LiquidGlassGLView extends TextureView
 	private final class GLThread extends Thread {
 		private static final int EGL_OPENGL_ES2_BIT = 4;
 		private static final int EGL_CONTEXT_CLIENT_VERSION = 0x3098;
+		private static final int EGL_CONTEXT_LOST = 0x300E;
 
 		private final FloatBuffer quadBuffer;
 		private final float[] localRx = new float[MAX_SHAPES];
@@ -420,7 +421,7 @@ public class LiquidGlassGLView extends TextureView
 				if (!egl.eglSwapBuffers(eglDisplay, eglSurface)) {
 					int err = egl.eglGetError();
 					if (err == EGL10.EGL_BAD_SURFACE ||
-							err == EGL10.EGL_CONTEXT_LOST) {
+							err == EGL_CONTEXT_LOST) {
 						return;
 					}
 				}

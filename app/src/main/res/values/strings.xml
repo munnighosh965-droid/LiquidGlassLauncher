@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
 	<string name="app_name">Pie Launcher</string>
 	<string name="tip_loading">Loading…</string>
 	<string name="editor_unavailable_while_loading">Please wait until apps have finished loading</string>
@@ -142,14 +142,14 @@
 	<string name="activity_not_enabled">Activity not enabled\n</string>
 	<string name="added_to_home_screen">Added %1$s</string>
 	<string name="removed_from_home_screen">Removed %1$s</string>
-	<string name="liquid_glass_mode">Liquid glass</string>
-	<string name="liquid_glass_refract">Refracting glass (Default)</string>
-	<string name="liquid_glass_frosted">Frosted glass</string>
-	<string name="liquid_glass_off">Off</string>
-	<string name="liquid_glass_backdrop">Glass background</string>
-	<string name="liquid_glass_backdrop_glow">Animated glow (Default)</string>
-	<string name="liquid_glass_backdrop_image">Cover image</string>
-	<string name="liquid_glass_backdrop_wallpaper">System wallpaper</string>
-	<string name="liquid_glass_pick_image"><big><font color="#ffffff">Choose glass image</font></big>\nSelect a custom background photo</string>
-	<string name="liquid_glass_image_failed">Could not load image</string>
+	<string name="liquid_glass_mode" tools:ignore="MissingTranslation">Liquid glass</string>
+	<string name="liquid_glass_refract" tools:ignore="MissingTranslation">Refracting glass (Default)</string>
+	<string name="liquid_glass_frosted" tools:ignore="MissingTranslation">Frosted glass</string>
+	<string name="liquid_glass_off" tools:ignore="MissingTranslation">Off</string>
+	<string name="liquid_glass_backdrop" tools:ignore="MissingTranslation">Glass background</string>
+	<string name="liquid_glass_backdrop_glow" tools:ignore="MissingTranslation">Animated glow (Default)</string>
+	<string name="liquid_glass_backdrop_image" tools:ignore="MissingTranslation">Cover image</string>
+	<string name="liquid_glass_backdrop_wallpaper" tools:ignore="MissingTranslation">System wallpaper</string>
+	<string name="liquid_glass_pick_image" tools:ignore="MissingTranslation"><big><font color="#ffffff">Choose glass image</font></big>\nSelect a custom background photo</string>
+	<string name="liquid_glass_image_failed" tools:ignore="MissingTranslation">Could not load image</string>
 </resources>

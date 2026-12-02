@@ -138,7 +138,7 @@ public class Preferences {
 	private int additionalTouchMenu = ALTERNATE_MENU_NONE;
 	private int circleSwapsMenus = ALTERNATE_MENU_NONE;
 	private int liquidGlassMode = LiquidGlassOptions.MODE_REFRACT;
-	private int liquidGlassBackdrop = LiquidGlassOptions.BACKDROP_GLOW;
+	private int liquidGlassBackdrop = LiquidGlassOptions.BACKDROP_WALLPAPER;
 
 	public Preferences(Context context) {
 		Context appContext = context.getApplicationContext();

@@ -913,7 +913,9 @@ public class PreferencesActivity extends Activity {
 				liquidGlassLayout.hasOpaqueBackdrop()
 						? 0 : prefs.getBackgroundBlurRadius());
 		boolean glassActive = liquidGlassLayout.isGlassActive();
-		LiquidGlassUI.setViewTransparentForGlass(scrollView, glassActive);
+		boolean opaqueBackdrop = liquidGlassLayout.hasOpaqueBackdrop();
+		LiquidGlassUI.setViewBackgroundForGlass(
+				scrollView, glassActive, opaqueBackdrop ? 0 : 0x78000000);
 		if (glassActive && toolbar != null) {
 			toolbar.setBackgroundColor(0);
 		}

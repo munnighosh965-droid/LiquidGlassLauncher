@@ -16,7 +16,7 @@ public class LiquidGlassOptions {
 	public float highlight = 0.9f;
 	public float maxDpr = 1.5f;
 	public int mode = MODE_REFRACT;
-	public int backdropMode = BACKDROP_GLOW;
+	public int backdropMode = BACKDROP_WALLPAPER;
 	public float dimAmount = 0f;
 	public boolean reducedMotion = false;
 

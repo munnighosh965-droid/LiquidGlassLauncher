@@ -55,7 +55,12 @@ public final class LiquidGlassShaders {
 			"uniform float uRh[12];\n" +
 			"uniform float uRr[12];\n" +
 			"uniform float uAlpha[12];\n" +
-			"float sdRoundBox(float2 p, float2 center, float2 halfSize, float r) {\n" +
+			"float sdShape(float2 p, float2 center, float2 halfSize, float r) {\n" +
+			"	if (r < 0.0) {\n" +
+			"		float halfThick = -r;\n" +
+			"		float ringRad = max(min(halfSize.x, halfSize.y) - halfThick, 1.0);\n" +
+			"		return abs(length(p - center) - ringRad) - halfThick;\n" +
+			"	}\n" +
 			"	float cr = clamp(r, 0.0, min(halfSize.x, halfSize.y));\n" +
 			"	float2 q = abs(p - center) - (halfSize - cr);\n" +
 			"	return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - cr;\n" +
@@ -90,7 +95,7 @@ public final class LiquidGlassShaders {
 			"			float2 halfSize = float2(uRw[i] * 0.5, uRh[i] * 0.5);\n" +
 			"			float2 center = float2(uRx[i], uRy[i]) + halfSize;\n" +
 			"			float r = uRr[i];\n" +
-			"			float d = sdRoundBox(fragCoord, center, halfSize, r);\n" +
+			"			float d = sdShape(fragCoord, center, halfSize, r);\n" +
 			"			if (d < minDist) {\n" +
 			"				minDist = d;\n" +
 			"				bestCenter = center;\n" +
@@ -98,7 +103,7 @@ public final class LiquidGlassShaders {
 			"				bestRadius = r;\n" +
 			"				bestAlpha = uAlpha[i];\n" +
 			"			}\n" +
-			"			float sd = sdRoundBox(shadowP, center, halfSize, r);\n" +
+			"			float sd = sdShape(shadowP, center, halfSize, r);\n" +
 			"			if (sd < minShadowDist) {\n" +
 			"				minShadowDist = sd;\n" +
 			"				shadowAlphaMax = max(shadowAlphaMax, uAlpha[i]);\n" +
@@ -109,32 +114,38 @@ public final class LiquidGlassShaders {
 			"	if (minDist > 1.5 && minShadowDist > shadowBlur) {\n" +
 			"		return raw;\n" +
 			"	}\n" +
-			"	float3 baseRgb = float3(raw.rgb);\n" +
 			"	float baseAlpha = clamp(float(raw.a), 0.0, 1.0);\n" +
-			"	if (uOpaqueBackdrop == 0 && baseAlpha > 0.001) {\n" +
-			"		baseRgb = clamp(baseRgb / baseAlpha, 0.0, 1.0);\n" +
-			"	}\n" +
 			"	float shadowFactor = (1.0 - smoothstep(-2.0 * uDensity, shadowBlur, minShadowDist)) * 0.28 * shadowAlphaMax;\n" +
-			"	float3 outRgb = baseRgb * (1.0 - shadowFactor);\n" +
-			"	float outAlpha = uOpaqueBackdrop != 0 ? 1.0 : max(baseAlpha, shadowFactor);\n" +
+			"	float3 outPremul = float3(raw.rgb) * (1.0 - shadowFactor);\n" +
+			"	float outAlpha = uOpaqueBackdrop != 0 ? 1.0 : clamp(baseAlpha + shadowFactor * (1.0 - baseAlpha), 0.0, 1.0);\n" +
 			"	if (minDist < 0.5) {\n" +
 			"		float distInside = max(-minDist, 0.0);\n" +
 			"		float rim = max(uRimWidth, 1.0);\n" +
-			"		float t = clamp(distInside / rim, 0.0, 1.0);\n" +
+			"		float effRim = bestRadius < 0.0 ? min(rim, max(-bestRadius, 1.0)) : rim;\n" +
+			"		float t = clamp(distInside / effRim, 0.0, 1.0);\n" +
 			"		float omt = 1.0 - t;\n" +
 			"		float m = 1.0 - sqrt(clamp(1.0 - omt * omt, 0.0, 1.0));\n" +
-			"		float cornerRound = min(bestRadius + max(rim * 0.32, 6.0 * uDensity), min(bestHalf.x, bestHalf.y));\n" +
+			"		float cornerRound = bestRadius < 0.0\n" +
+			"			? bestRadius\n" +
+			"			: min(bestRadius + max(effRim * 0.32, 6.0 * uDensity), min(bestHalf.x, bestHalf.y));\n" +
 			"		float eps = max(1.5 * uDensity, 1.5);\n" +
-			"		float dx = sdRoundBox(fragCoord + float2(eps, 0.0), bestCenter, bestHalf, cornerRound)\n" +
-			"			- sdRoundBox(fragCoord - float2(eps, 0.0), bestCenter, bestHalf, cornerRound);\n" +
-			"		float dy = sdRoundBox(fragCoord + float2(0.0, eps), bestCenter, bestHalf, cornerRound)\n" +
-			"			- sdRoundBox(fragCoord - float2(0.0, eps), bestCenter, bestHalf, cornerRound);\n" +
+			"		float dx = sdShape(fragCoord + float2(eps, 0.0), bestCenter, bestHalf, cornerRound)\n" +
+			"			- sdShape(fragCoord - float2(eps, 0.0), bestCenter, bestHalf, cornerRound);\n" +
+			"		float dy = sdShape(fragCoord + float2(0.0, eps), bestCenter, bestHalf, cornerRound)\n" +
+			"			- sdShape(fragCoord - float2(0.0, eps), bestCenter, bestHalf, cornerRound);\n" +
 			"		float2 grad = float2(dx, dy);\n" +
 			"		float gLen = length(grad);\n" +
 			"		float2 n = gLen > 0.0001 ? grad / gLen : float2(0.0, -1.0);\n" +
-			"		float2 localPos = fragCoord - bestCenter;\n" +
-			"		float2 baseSample = bestCenter + localPos / max(uZoom, 0.5);\n" +
-			"		float2 refrOffset = -n * (m * rim * uBend);\n" +
+			"		float2 lensCenter = bestCenter;\n" +
+			"		if (bestRadius < 0.0) {\n" +
+			"			float2 rel = fragCoord - bestCenter;\n" +
+			"			float rLen = length(rel);\n" +
+			"			float ringRad = max(min(bestHalf.x, bestHalf.y) - (-bestRadius), 1.0);\n" +
+			"			lensCenter = bestCenter + (rLen > 0.001 ? rel / rLen : float2(1.0, 0.0)) * ringRad;\n" +
+			"		}\n" +
+			"		float2 localPos = fragCoord - lensCenter;\n" +
+			"		float2 baseSample = lensCenter + localPos / max(uZoom, 0.5);\n" +
+			"		float2 refrOffset = -n * (m * effRim * uBend);\n" +
 			"		float2 posR = clampPos(baseSample + refrOffset * (1.0 - uDispersion), uResolution);\n" +
 			"		float2 posG = clampPos(baseSample + refrOffset, uResolution);\n" +
 			"		float2 posB = clampPos(baseSample + refrOffset * (1.0 + uDispersion), uResolution);\n" +
@@ -144,15 +155,9 @@ public final class LiquidGlassShaders {
 			"		float3 sR = sampleUnpremul(posR, aR);\n" +
 			"		float3 sG = sampleUnpremul(posG, aG);\n" +
 			"		float3 sB = sampleUnpremul(posB, aB);\n" +
-			"		float3 col = float3(sR.r, sG.g, sB.b);\n" +
-			"		float refrAlpha = clamp((aR + aG + aB) * 0.333333, 0.0, 1.0);\n" +
-			"		col -= max(col - float3(0.58), float3(0.0)) * 0.7;\n" +
-			"		if (uOpaqueBackdrop == 0) {\n" +
-			"			col = mix(float3(1.0), col, refrAlpha);\n" +
-			"			col = mix(col, float3(1.0), 0.08 * (1.0 - refrAlpha));\n" +
-			"		} else {\n" +
-			"			col = mix(col, float3(0.95, 0.97, 1.0), 0.04);\n" +
-			"		}\n" +
+			"		sR -= max(sR - float3(0.58), float3(0.0)) * 0.7;\n" +
+			"		sG -= max(sG - float3(0.58), float3(0.0)) * 0.7;\n" +
+			"		sB -= max(sB - float3(0.58), float3(0.0)) * 0.7;\n" +
 			"		float2 toLight = uPointer - fragCoord;\n" +
 			"		float lightLen = length(toLight);\n" +
 			"		float2 lightDir = lightLen > 1.0 ? toLight / lightLen : float2(-0.5, -0.866);\n" +
@@ -166,16 +171,27 @@ public final class LiquidGlassShaders {
 			"		float rimSheen = m * m * 0.22;\n" +
 			"		float fresnel = (1.0 - smoothstep(0.0, max(1.3 * uDensity, 1.3), distInside)) * 0.14;\n" +
 			"		float spec = ((rimEdge * 0.85 + rimSheen) * (facing + opposite) + fresnel) * uHighlight;\n" +
-			"		col = clamp(col + float3(spec), 0.0, 1.0);\n" +
 			"		float aa = (1.0 - smoothstep(-0.5, 0.5, minDist)) * bestAlpha;\n" +
-			"		float glassAlpha = uOpaqueBackdrop != 0 ? 1.0 : max(refrAlpha, 0.10 + spec * 0.55);\n" +
-			"		outRgb = mix(outRgb, col, aa);\n" +
-			"		outAlpha = mix(outAlpha, glassAlpha, aa);\n" +
+			"		if (uOpaqueBackdrop != 0) {\n" +
+			"			float3 col = float3(sR.r, sG.g, sB.b);\n" +
+			"			col = mix(col, float3(0.95, 0.97, 1.0), 0.04);\n" +
+			"			col = clamp(col + float3(spec), 0.0, 1.0);\n" +
+			"			outPremul = mix(outPremul, col, aa);\n" +
+			"			outAlpha = 1.0;\n" +
+			"		} else {\n" +
+			"			float glassBody = 0.08;\n" +
+			"			float3 glassTint = float3(0.92, 0.96, 1.0);\n" +
+			"			float pR = sR.r * aR + glassTint.r * glassBody * (1.0 - aR);\n" +
+			"			float pG = sG.g * aG + glassTint.g * glassBody * (1.0 - aG);\n" +
+			"			float pB = sB.b * aB + glassTint.b * glassBody * (1.0 - aB);\n" +
+			"			float refrAlpha = clamp(max(aR, max(aG, aB)), 0.0, 1.0);\n" +
+			"			float glassAlpha = clamp(max(glassBody, refrAlpha) + spec * 0.75, 0.0, 1.0);\n" +
+			"			float3 glassPremul = clamp(float3(pR, pG, pB) + float3(spec * 0.9), 0.0, 1.0);\n" +
+			"			outPremul = mix(outPremul, glassPremul, aa);\n" +
+			"			outAlpha = mix(outAlpha, glassAlpha, aa);\n" +
+			"		}\n" +
 			"	}\n" +
-			"	if (uOpaqueBackdrop != 0) {\n" +
-			"		return half4(half3(outRgb), 1.0);\n" +
-			"	}\n" +
-			"	return half4(half3(outRgb * outAlpha), half(outAlpha));\n" +
+			"	return half4(half3(outPremul), half(outAlpha));\n" +
 			"}\n";
 
 	public static final String GLES2_VERTEX =
@@ -239,7 +255,12 @@ public final class LiquidGlassShaders {
 			"	}\n" +
 			"	return evalGlow(pPx);\n" +
 			"}\n" +
-			"float sdRoundBox(vec2 p, vec2 center, vec2 halfSize, float r) {\n" +
+			"float sdShape(vec2 p, vec2 center, vec2 halfSize, float r) {\n" +
+			"	if (r < 0.0) {\n" +
+			"		float halfThick = -r;\n" +
+			"		float ringRad = max(min(halfSize.x, halfSize.y) - halfThick, 1.0);\n" +
+			"		return abs(length(p - center) - ringRad) - halfThick;\n" +
+			"	}\n" +
 			"	float cr = clamp(r, 0.0, min(halfSize.x, halfSize.y));\n" +
 			"	vec2 q = abs(p - center) - (halfSize - cr);\n" +
 			"	return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - cr;\n" +
@@ -268,7 +289,7 @@ public final class LiquidGlassShaders {
 			"			vec2 halfSize = vec2(uRw[i] * 0.5, uRh[i] * 0.5);\n" +
 			"			vec2 center = vec2(uRx[i], uRy[i]) + halfSize;\n" +
 			"			float r = uRr[i];\n" +
-			"			float d = sdRoundBox(fragCoord, center, halfSize, r);\n" +
+			"			float d = sdShape(fragCoord, center, halfSize, r);\n" +
 			"			if (d < minDist) {\n" +
 			"				minDist = d;\n" +
 			"				bestCenter = center;\n" +
@@ -276,7 +297,7 @@ public final class LiquidGlassShaders {
 			"				bestRadius = r;\n" +
 			"				bestAlpha = uAlpha[i];\n" +
 			"			}\n" +
-			"			float sd = sdRoundBox(shadowP, center, halfSize, r);\n" +
+			"			float sd = sdShape(shadowP, center, halfSize, r);\n" +
 			"			if (sd < minShadowDist) {\n" +
 			"				minShadowDist = sd;\n" +
 			"				shadowAlphaMax = max(shadowAlphaMax, uAlpha[i]);\n" +
@@ -293,21 +314,31 @@ public final class LiquidGlassShaders {
 			"	if (minDist < 0.5) {\n" +
 			"		float distInside = max(-minDist, 0.0);\n" +
 			"		float rim = max(uRimWidth, 1.0);\n" +
-			"		float t = clamp(distInside / rim, 0.0, 1.0);\n" +
+			"		float effRim = bestRadius < 0.0 ? min(rim, max(-bestRadius, 1.0)) : rim;\n" +
+			"		float t = clamp(distInside / effRim, 0.0, 1.0);\n" +
 			"		float omt = 1.0 - t;\n" +
 			"		float m = 1.0 - sqrt(clamp(1.0 - omt * omt, 0.0, 1.0));\n" +
-			"		float cornerRound = min(bestRadius + max(rim * 0.32, 6.0 * uDensity), min(bestHalf.x, bestHalf.y));\n" +
+			"		float cornerRound = bestRadius < 0.0\n" +
+			"			? bestRadius\n" +
+			"			: min(bestRadius + max(effRim * 0.32, 6.0 * uDensity), min(bestHalf.x, bestHalf.y));\n" +
 			"		float eps = max(1.5 * uDensity, 1.5);\n" +
-			"		float dx = sdRoundBox(fragCoord + vec2(eps, 0.0), bestCenter, bestHalf, cornerRound)\n" +
-			"			- sdRoundBox(fragCoord - vec2(eps, 0.0), bestCenter, bestHalf, cornerRound);\n" +
-			"		float dy = sdRoundBox(fragCoord + vec2(0.0, eps), bestCenter, bestHalf, cornerRound)\n" +
-			"			- sdRoundBox(fragCoord - vec2(0.0, eps), bestCenter, bestHalf, cornerRound);\n" +
+			"		float dx = sdShape(fragCoord + vec2(eps, 0.0), bestCenter, bestHalf, cornerRound)\n" +
+			"			- sdShape(fragCoord - vec2(eps, 0.0), bestCenter, bestHalf, cornerRound);\n" +
+			"		float dy = sdShape(fragCoord + vec2(0.0, eps), bestCenter, bestHalf, cornerRound)\n" +
+			"			- sdShape(fragCoord - vec2(0.0, eps), bestCenter, bestHalf, cornerRound);\n" +
 			"		vec2 grad = vec2(dx, dy);\n" +
 			"		float gLen = length(grad);\n" +
 			"		vec2 n = gLen > 0.0001 ? grad / gLen : vec2(0.0, -1.0);\n" +
-			"		vec2 localPos = fragCoord - bestCenter;\n" +
-			"		vec2 baseSample = bestCenter + localPos / max(uZoom, 0.5);\n" +
-			"		vec2 refrOffset = -n * (m * rim * uBend);\n" +
+			"		vec2 lensCenter = bestCenter;\n" +
+			"		if (bestRadius < 0.0) {\n" +
+			"			vec2 rel = fragCoord - bestCenter;\n" +
+			"			float rLen = length(rel);\n" +
+			"			float ringRad = max(min(bestHalf.x, bestHalf.y) - (-bestRadius), 1.0);\n" +
+			"			lensCenter = bestCenter + (rLen > 0.001 ? rel / rLen : vec2(1.0, 0.0)) * ringRad;\n" +
+			"		}\n" +
+			"		vec2 localPos = fragCoord - lensCenter;\n" +
+			"		vec2 baseSample = lensCenter + localPos / max(uZoom, 0.5);\n" +
+			"		vec2 refrOffset = -n * (m * effRim * uBend);\n" +
 			"		float r = evalBg(clampPos(baseSample + refrOffset * (1.0 - uDispersion))).r;\n" +
 			"		float g = evalBg(clampPos(baseSample + refrOffset)).g;\n" +
 			"		float b = evalBg(clampPos(baseSample + refrOffset * (1.0 + uDispersion))).b;\n" +

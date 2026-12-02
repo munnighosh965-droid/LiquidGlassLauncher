@@ -165,6 +165,7 @@ public class AppPieView extends View {
 	private float currentPieAlpha;
 	private float currentListAlpha;
 	private float currentEditAlpha;
+	private float currentCircleProgress = 1f;
 	private int currentShortcutsHeight;
 	private float currentEditGrabbedRadius;
 	private RenderNode pieRenderNode;
@@ -343,8 +344,11 @@ public class AppPieView extends View {
 		this.liquidGlassHost = host;
 		if (host != null) {
 			host.addShapeProvider(
-					this::collectLiquidGlassShapes,
+					this::collectBaseGlassShapes,
 					LiquidGlassLayout.LAYER_BASE);
+			host.addShapeProvider(
+					this::collectOverlayGlassShapes,
+					LiquidGlassLayout.LAYER_OVERLAY);
 			host.addForegroundDrawer(this::drawGlassForeground);
 		}
 	}
@@ -2429,6 +2433,7 @@ public class AppPieView extends View {
 
 	private boolean drawPieMenu(Canvas canvas, float f, long now, float ad) {
 		if (f <= 0) {
+			currentCircleProgress = 1f;
 			outgoingPieIcons.clear();
 			return false;
 		}
@@ -2441,6 +2446,7 @@ public class AppPieView extends View {
 
 		boolean switching = !outgoingPieIcons.isEmpty() && animateInOut && ad > 0;
 		float t = switching ? Math.max(0f, (now - lastCircleAt) / ad) : 1f;
+		currentCircleProgress = t;
 		if (t < 1f) {
 			drawCircleTransition(canvas, t, f);
 		} else {
@@ -2644,7 +2650,7 @@ public class AppPieView extends View {
 		return liquidGlassHost != null && liquidGlassHost.isGlassActive();
 	}
 
-	private void collectLiquidGlassShapes(List<LiquidGlassLayout.GlassShape> out) {
+	private void collectBaseGlassShapes(List<LiquidGlassLayout.GlassShape> out) {
 		if (!isHostControllingGlass()) {
 			return;
 		}
@@ -2652,20 +2658,61 @@ public class AppPieView extends View {
 				pieMenu.getCenterX() >= 0 && pieMenu.getCenterY() >= 0) {
 			float cx = pieMenu.getCenterX();
 			float cy = pieMenu.getCenterY() - getScrollY();
-			float d = Math.max(44f * dp, radius * 0.54f) *
+			float pieT = prefs.animateInOut() ? easeSlowerOut(currentPieAlpha) : 1f;
+			float animatedRadius = radius + (1f - pieT) * radius * 0.25f;
+			if (currentCircleProgress < 1f) {
+				float x = currentCircleProgress - 1f;
+				float spring = 1f + x * x * (2.5f * x + 1.5f);
+				animatedRadius *= (0.85f + 0.15f * spring);
+			}
+			float halfThick = Math.max(24f * dp, iconSize * 0.62f) *
+					(0.72f + 0.28f * currentPieAlpha);
+			float outerR = animatedRadius + halfThick;
+			LiquidGlassLayout.GlassShape ring = liquidGlassHost.obtainShape();
+			ring.set(cx - outerR, cy - outerR, cx + outerR, cy + outerR,
+					-halfThick, currentPieAlpha, false);
+			out.add(ring);
+
+			int selIdx = pieMenu.getSelectedIcon();
+			if (currentCircleProgress >= 0.95f &&
+					selIdx >= 0 && selIdx < pieMenu.icons.size()) {
+				CanvasPieMenu.CanvasIcon sel = pieMenu.icons.get(selIdx);
+				float selR = (float) Math.max(iconSize * 0.66f, sel.size * 0.66f);
+				float sx = sel.x;
+				float sy = sel.y - getScrollY();
+				LiquidGlassLayout.GlassShape selLens = liquidGlassHost.obtainShape();
+				selLens.set(sx - selR, sy - selR, sx + selR, sy + selR,
+						selR, currentPieAlpha, true);
+				out.add(selLens);
+			}
+
+			float hubR = Math.max(20f * dp, radius * 0.22f) *
 					(0.65f + 0.35f * currentPieAlpha);
-			float half = d * 0.5f;
 			LiquidGlassLayout.GlassShape hub = liquidGlassHost.obtainShape();
-			hub.set(cx - half, cy - half, cx + half, cy + half,
-					half, currentPieAlpha, true);
+			hub.set(cx - hubR, cy - hubR, cx + hubR, cy + hubR,
+					hubR, currentPieAlpha * 0.92f, true);
 			out.add(hub);
-		} else if (mode == MODE_LIST && appShortcutsVisible &&
-				currentListAlpha > 0.02f && !appShortcutsRect.isEmpty()) {
-			LiquidGlassLayout.GlassShape card = liquidGlassHost.obtainShape();
-			card.set(appShortcutsRect.left, appShortcutsRect.top,
-					appShortcutsRect.right, appShortcutsRect.bottom,
-					listPadding, currentListAlpha, false);
-			out.add(card);
+		} else if (mode == MODE_LIST && currentListAlpha > 0.01f &&
+				(currentListAlpha < 0.995f || isDraggingDownList())) {
+			boolean slideAnim = prefs.listAnimationAppearance() ==
+					Preferences.LIST_APPEARANCE_ANIMATION_SLIDE ||
+					isDraggingDownList();
+			float slideOffset = (1f - currentListAlpha) * listFadeHeight *
+					(slideAnim ? 1f : 0.35f);
+			float waveHalfH = Math.max(38f * dp, iconSize * 0.9f);
+			float waveCy = searchInputHeight + slideOffset + waveHalfH * 0.45f;
+			float waveAlpha = isDraggingDownList()
+					? Math.min(1f, (1f - dragProgress) * 4f + 0.45f) * currentListAlpha
+					: Math.min(1f, Math.min(currentListAlpha * 4.5f,
+							(1f - currentListAlpha) * 5.5f));
+			if (waveAlpha > 0.02f && viewWidth > listPadding * 2) {
+				float left = listPadding * 0.75f;
+				float right = viewWidth - left;
+				LiquidGlassLayout.GlassShape wave = liquidGlassHost.obtainShape();
+				wave.set(left, waveCy - waveHalfH, right, waveCy + waveHalfH,
+						waveHalfH, waveAlpha, false);
+				out.add(wave);
+			}
 		} else if (mode == MODE_EDIT && currentEditAlpha > 0.02f) {
 			boolean hasIcon = grabbedIcon != null;
 			float r = hasIcon
@@ -2681,6 +2728,20 @@ public class AppPieView extends View {
 					addCircleGlassShape(out, iconChangeRadiusRect, r, currentEditAlpha);
 				}
 			}
+		}
+	}
+
+	private void collectOverlayGlassShapes(List<LiquidGlassLayout.GlassShape> out) {
+		if (!isHostControllingGlass()) {
+			return;
+		}
+		if (mode == MODE_LIST && appShortcutsVisible &&
+				currentListAlpha > 0.02f && !appShortcutsRect.isEmpty()) {
+			LiquidGlassLayout.GlassShape card = liquidGlassHost.obtainShape();
+			card.set(appShortcutsRect.left, appShortcutsRect.top,
+					appShortcutsRect.right, appShortcutsRect.bottom,
+					listPadding, currentListAlpha, false);
+			out.add(card);
 		}
 	}
 

@@ -182,7 +182,7 @@ public class LiquidGlassLayout extends FrameLayout
 		super(context, attrs, defStyleAttr);
 		density = context.getResources().getDisplayMetrics().density;
 		fallbackDrawable = new LiquidGlassCardDrawable(
-				20f * density, density, false, 0f, 0f, true);
+				20f * density, density, false, 0f, 0f, false);
 		setWillNotDraw(false);
 		initBackends();
 		syncFromPreferences();
@@ -215,7 +215,8 @@ public class LiquidGlassLayout extends FrameLayout
 	public boolean isRefractingActive() {
 		return isGlassActive() &&
 				options.mode == LiquidGlassOptions.MODE_REFRACT &&
-				(canUseAgsl() || canUseGles());
+				(canUseAgsl() || (canUseGles() &&
+						options.backdropMode != LiquidGlassOptions.BACKDROP_WALLPAPER));
 	}
 
 	public boolean isAgslRefractingActive() {
@@ -497,22 +498,38 @@ public class LiquidGlassLayout extends FrameLayout
 				drawChildGroup(sceneCanvas, false);
 				baseSceneNode.endRecording();
 
+				RenderNode pass1Out = baseSceneNode;
+				if (!baseShapes.isEmpty()) {
+					if (useRefraction) {
+						applyLiquidGlassShader(
+								pass1GlassNode, baseSceneNode,
+								0, 0, w, h,
+								baseShapes, opaqueBackdrop);
+					} else {
+						pass1GlassNode.setRenderEffect(null);
+						pass1GlassNode.setPosition(0, 0, w, h);
+						Canvas fc = pass1GlassNode.beginRecording();
+						fc.drawRenderNode(baseSceneNode);
+						drawFrostedCards(fc, baseSceneNode, baseShapes, w, h);
+						pass1GlassNode.endRecording();
+					}
+					pass1Out = pass1GlassNode;
+				}
+
 				Canvas stageCanvas = canvas;
 				if (needModalStage) {
 					stageNode.setPosition(0, 0, w, h);
 					stageCanvas = stageNode.beginRecording();
 				}
 
-				if (!baseShapes.isEmpty() && useRefraction) {
-					applyLiquidGlassShader(
-							pass1GlassNode, baseSceneNode,
-							0, 0, w, h,
-							baseShapes, opaqueBackdrop);
-					stageCanvas.drawRenderNode(pass1GlassNode);
-				} else {
-					stageCanvas.drawRenderNode(baseSceneNode);
-					if (!baseShapes.isEmpty()) {
-						drawFrostedCards(stageCanvas, baseSceneNode, baseShapes, w, h);
+				stageCanvas.drawRenderNode(pass1Out);
+				if (!overlayShapes.isEmpty()) {
+					if (useRefraction) {
+						drawLocalizedGlassOverlay(
+								stageCanvas, pass1Out, overlayGlassNode,
+								overlayShapes, w, h, opaqueBackdrop);
+					} else {
+						drawFrostedCards(stageCanvas, pass1Out, overlayShapes, w, h);
 					}
 				}
 
@@ -839,10 +856,13 @@ public class LiquidGlassLayout extends FrameLayout
 			if (s.alpha <= 0.01f || s.rect.width() <= 0f || s.rect.height() <= 0f) {
 				continue;
 			}
-			float r = s.circle
-					? Math.min(s.rect.width(), s.rect.height()) * 0.5f
-					: Math.min(s.cornerRadiusPx,
-							Math.min(s.rect.width(), s.rect.height()) * 0.5f);
+			boolean isRing = !s.circle && s.cornerRadiusPx < 0f;
+			float r = isRing
+					? s.cornerRadiusPx
+					: (s.circle
+							? Math.min(s.rect.width(), s.rect.height()) * 0.5f
+							: Math.min(s.cornerRadiusPx,
+									Math.min(s.rect.width(), s.rect.height()) * 0.5f));
 
 			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
 					sourceNode != null &&
@@ -863,7 +883,21 @@ public class LiquidGlassLayout extends FrameLayout
 					frostedBlurNode.setRenderEffect(frostedEffect);
 
 					frostedClipPath.reset();
-					frostedClipPath.addRoundRect(s.rect, r, r, Path.Direction.CW);
+					if (isRing) {
+						float halfThick = -r;
+						float outerR = Math.min(s.rect.width(), s.rect.height()) * 0.5f;
+						float innerR = Math.max(0f, outerR - halfThick * 2f);
+						float cx = s.rect.centerX();
+						float cy = s.rect.centerY();
+						frostedClipPath.setFillType(Path.FillType.EVEN_ODD);
+						frostedClipPath.addCircle(cx, cy, outerR, Path.Direction.CW);
+						if (innerR > 1f) {
+							frostedClipPath.addCircle(cx, cy, innerR, Path.Direction.CCW);
+						}
+					} else {
+						frostedClipPath.setFillType(Path.FillType.WINDING);
+						frostedClipPath.addRoundRect(s.rect, r, r, Path.Direction.CW);
+					}
 					canvas.save();
 					canvas.clipPath(frostedClipPath);
 					canvas.drawRenderNode(frostedBlurNode);

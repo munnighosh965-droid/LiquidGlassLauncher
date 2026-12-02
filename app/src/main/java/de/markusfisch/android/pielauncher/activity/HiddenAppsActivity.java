@@ -207,8 +207,10 @@ public class HiddenAppsActivity extends Activity {
 				liquidGlassLayout.hasOpaqueBackdrop()
 						? 0 : PieLauncherApp.getPrefs(this).getBackgroundBlurRadius());
 		boolean glassActive = liquidGlassLayout.isGlassActive();
-		LiquidGlassUI.setViewTransparentForGlass(listView, glassActive);
-		LiquidGlassUI.setViewTransparentForGlass(emptyView, glassActive);
+		boolean opaqueBackdrop = liquidGlassLayout.hasOpaqueBackdrop();
+		int scrimColor = opaqueBackdrop ? 0 : 0x78000000;
+		LiquidGlassUI.setViewBackgroundForGlass(listView, glassActive, scrimColor);
+		LiquidGlassUI.setViewBackgroundForGlass(emptyView, glassActive, scrimColor);
 		LiquidGlassUI.setViewTransparentForGlass(progressView, glassActive);
 		if (glassActive && toolbar != null) {
 			toolbar.setBackgroundColor(0);

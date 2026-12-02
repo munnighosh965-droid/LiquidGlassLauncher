@@ -214,7 +214,9 @@ public class PickIconActivity extends Activity {
 				liquidGlassLayout.hasOpaqueBackdrop()
 						? 0 : PieLauncherApp.getPrefs(this).getBackgroundBlurRadius());
 		boolean glassActive = liquidGlassLayout.isGlassActive();
-		LiquidGlassUI.setViewTransparentForGlass(gridView, glassActive);
+		boolean opaqueBackdrop = liquidGlassLayout.hasOpaqueBackdrop();
+		LiquidGlassUI.setViewBackgroundForGlass(
+				gridView, glassActive, opaqueBackdrop ? 0 : 0x78000000);
 		LiquidGlassUI.setViewTransparentForGlass(progressView, glassActive);
 		if (glassActive && toolbar != null) {
 			toolbar.setBackgroundColor(0);

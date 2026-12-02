@@ -249,7 +249,7 @@ public class HomeActivity extends Activity {
 				searchInput,
 				24f,
 				false,
-				LiquidGlassLayout.LAYER_BASE,
+				LiquidGlassLayout.LAYER_OVERLAY,
 				(target, root, outRect, outRadiusPx) -> {
 					int w = target.getWidth();
 					int h = target.getHeight();
@@ -278,7 +278,7 @@ public class HomeActivity extends Activity {
 				prefsButton,
 				24f,
 				true,
-				LiquidGlassLayout.LAYER_BASE,
+				LiquidGlassLayout.LAYER_OVERLAY,
 				(target, root, outRect, outRadiusPx) -> {
 					int w = target.getWidth();
 					int h = target.getHeight();

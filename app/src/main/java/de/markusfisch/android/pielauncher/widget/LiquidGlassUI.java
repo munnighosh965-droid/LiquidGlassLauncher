@@ -134,6 +134,14 @@ public final class LiquidGlassUI {
 
 	@SuppressWarnings("deprecation")
 	public static void setViewTransparentForGlass(View view, boolean transparent) {
+		setViewBackgroundForGlass(view, transparent, Color.TRANSPARENT);
+	}
+
+	@SuppressWarnings("deprecation")
+	public static void setViewBackgroundForGlass(
+			View view,
+			boolean glassActive,
+			int glassColor) {
 		if (view == null) {
 			return;
 		}
@@ -143,8 +151,8 @@ public final class LiquidGlassUI {
 				view.setTag(R.id.liquid_glass_orig_bg, orig);
 			}
 		}
-		if (transparent) {
-			view.setBackgroundColor(Color.TRANSPARENT);
+		if (glassActive) {
+			view.setBackgroundColor(glassColor);
 		} else {
 			Object tag = view.getTag(R.id.liquid_glass_orig_bg);
 			if (tag instanceof Drawable) {

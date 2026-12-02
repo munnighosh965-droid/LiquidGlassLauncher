@@ -66,7 +66,7 @@
 				<de.markusfisch.android.pielauncher.widget.PreferenceView
 					style="@style/PreferenceWithSeparator"
 					android:id="@+id/liquid_glass_backdrop"
-					android:text="@string/liquid_glass_backdrop_glow" />
+					android:text="@string/liquid_glass_backdrop_wallpaper" />
 				<de.markusfisch.android.pielauncher.widget.PreferenceView
 					style="@style/PreferenceWithSeparator"
 					android:id="@+id/liquid_glass_pick_image"

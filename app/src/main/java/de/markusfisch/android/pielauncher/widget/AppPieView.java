@@ -162,10 +162,15 @@ public class AppPieView extends View {
 
 	private LiquidGlassLayout liquidGlassHost;
 	private Window window;
-	private float currentPieAlpha;
 	private float currentListAlpha;
 	private float currentEditAlpha;
 	private float currentCircleProgress = 1f;
+	private float smoothPieGlassX;
+	private float smoothPieGlassY;
+	private float smoothPieGlassR;
+	private float smoothPieGlassAlpha;
+	private boolean hasSmoothPieGlass = false;
+	private long lastPieGlassTimeMs = 0L;
 	private int currentShortcutsHeight;
 	private float currentEditGrabbedRadius;
 	private RenderNode pieRenderNode;
@@ -528,7 +533,6 @@ public class AppPieView extends View {
 		float fEdit = fadeEdit.get(now, ad);
 		float fMax = easeSlowerIn(Math.max(fPie, Math.max(fList, fEdit)));
 
-		currentPieAlpha = fPie;
 		currentListAlpha = fList;
 		currentEditAlpha = fEdit;
 
@@ -557,6 +561,7 @@ public class AppPieView extends View {
 		currentPieBlur = applyBlurOut(pieRenderNode, currentPieBlur, fPie);
 		boolean invalidate = drawPieMenu(pieCanvas, fPie, now, ad);
 		drawRenderNode(pieRenderNode, canvas);
+		invalidate |= updatePieSelectedGlass(now, fPie, glassActive);
 
 		if (PieLauncherApp.apps.isIndexing()) {
 			drawTip(canvas, loadingTip);
@@ -2650,48 +2655,90 @@ public class AppPieView extends View {
 		return liquidGlassHost != null && liquidGlassHost.isGlassActive();
 	}
 
+	private boolean updatePieSelectedGlass(long now, float fPie, boolean glassActive) {
+		if (!glassActive || mode != MODE_PIE || fPie <= 0.02f) {
+			hasSmoothPieGlass = false;
+			smoothPieGlassAlpha = 0f;
+			lastPieGlassTimeMs = 0L;
+			return false;
+		}
+		int selIdx = pieMenu.getSelectedIcon();
+		boolean hasSel = selIdx >= 0 && selIdx < pieMenu.icons.size();
+		float targetAlpha = hasSel ? fPie : 0f;
+		float targetX = smoothPieGlassX;
+		float targetY = smoothPieGlassY;
+		float targetR = smoothPieGlassR;
+		if (hasSel) {
+			CanvasPieMenu.CanvasIcon sel = pieMenu.icons.get(selIdx);
+			targetR = (float) Math.max(iconSize * 0.64f, sel.size * 0.64f);
+			targetX = sel.x;
+			targetY = sel.y - getScrollY();
+			if (currentCircleProgress < 1f) {
+				float cx = pieMenu.getCenterX();
+				float cy = pieMenu.getCenterY() - getScrollY();
+				float progress = easeSlowerOut(currentCircleProgress);
+				float angle = circleDirection * 25f;
+				float rotRad = (float) Math.toRadians(-angle * (1f - progress));
+				float x = currentCircleProgress - 1f;
+				float spring = 1f + x * x * (2.5f * x + 1.5f);
+				float scale = 0.85f + 0.15f * spring;
+				float dx = (targetX - cx) * scale;
+				float dy = (targetY - cy) * scale;
+				float cos = (float) Math.cos(rotRad);
+				float sin = (float) Math.sin(rotRad);
+				targetX = cx + dx * cos - dy * sin;
+				targetY = cy + dx * sin + dy * cos;
+				targetR *= scale;
+			}
+		}
+
+		long dt = lastPieGlassTimeMs > 0L ? Math.max(1L, Math.min(64L, now - lastPieGlassTimeMs)) : 16L;
+		lastPieGlassTimeMs = now;
+		float lerp = prefs.isReducedMotion() ? 1f : clamp(dt / 75f, 0.12f, 1f);
+
+		if (hasSel && !hasSmoothPieGlass) {
+			smoothPieGlassX = targetX;
+			smoothPieGlassY = targetY;
+			smoothPieGlassR = targetR;
+			smoothPieGlassAlpha += (targetAlpha - smoothPieGlassAlpha) * lerp;
+			hasSmoothPieGlass = true;
+		} else if (hasSel) {
+			smoothPieGlassX += (targetX - smoothPieGlassX) * lerp;
+			smoothPieGlassY += (targetY - smoothPieGlassY) * lerp;
+			smoothPieGlassR += (targetR - smoothPieGlassR) * lerp;
+			smoothPieGlassAlpha += (targetAlpha - smoothPieGlassAlpha) * lerp;
+		} else {
+			smoothPieGlassAlpha += (0f - smoothPieGlassAlpha) * lerp;
+			if (smoothPieGlassAlpha <= 0.01f) {
+				smoothPieGlassAlpha = 0f;
+				hasSmoothPieGlass = false;
+				return false;
+			}
+		}
+
+		return Math.abs(targetAlpha - smoothPieGlassAlpha) > 0.01f ||
+				(hasSel && (Math.abs(targetX - smoothPieGlassX) > 0.5f ||
+						Math.abs(targetY - smoothPieGlassY) > 0.5f ||
+						Math.abs(targetR - smoothPieGlassR) > 0.5f));
+	}
+
 	private void collectBaseGlassShapes(List<LiquidGlassLayout.GlassShape> out) {
 		if (!isHostControllingGlass()) {
 			return;
 		}
-		if (mode == MODE_PIE && currentPieAlpha > 0.02f &&
-				pieMenu.getCenterX() >= 0 && pieMenu.getCenterY() >= 0) {
-			float cx = pieMenu.getCenterX();
-			float cy = pieMenu.getCenterY() - getScrollY();
-			float pieT = prefs.animateInOut() ? easeSlowerOut(currentPieAlpha) : 1f;
-			float animatedRadius = radius + (1f - pieT) * radius * 0.25f;
-			if (currentCircleProgress < 1f) {
-				float x = currentCircleProgress - 1f;
-				float spring = 1f + x * x * (2.5f * x + 1.5f);
-				animatedRadius *= (0.85f + 0.15f * spring);
-			}
-			float halfThick = Math.max(24f * dp, iconSize * 0.62f) *
-					(0.72f + 0.28f * currentPieAlpha);
-			float outerR = animatedRadius + halfThick;
-			LiquidGlassLayout.GlassShape ring = liquidGlassHost.obtainShape();
-			ring.set(cx - outerR, cy - outerR, cx + outerR, cy + outerR,
-					-halfThick, currentPieAlpha, false);
-			out.add(ring);
-
-			int selIdx = pieMenu.getSelectedIcon();
-			if (currentCircleProgress >= 0.95f &&
-					selIdx >= 0 && selIdx < pieMenu.icons.size()) {
-				CanvasPieMenu.CanvasIcon sel = pieMenu.icons.get(selIdx);
-				float selR = (float) Math.max(iconSize * 0.66f, sel.size * 0.66f);
-				float sx = sel.x;
-				float sy = sel.y - getScrollY();
+		if (mode == MODE_PIE) {
+			if (smoothPieGlassAlpha > 0.02f && smoothPieGlassR > 1f) {
 				LiquidGlassLayout.GlassShape selLens = liquidGlassHost.obtainShape();
-				selLens.set(sx - selR, sy - selR, sx + selR, sy + selR,
-						selR, currentPieAlpha, true);
+				selLens.set(
+						smoothPieGlassX - smoothPieGlassR,
+						smoothPieGlassY - smoothPieGlassR,
+						smoothPieGlassX + smoothPieGlassR,
+						smoothPieGlassY + smoothPieGlassR,
+						smoothPieGlassR,
+						smoothPieGlassAlpha,
+						true);
 				out.add(selLens);
 			}
-
-			float hubR = Math.max(20f * dp, radius * 0.22f) *
-					(0.65f + 0.35f * currentPieAlpha);
-			LiquidGlassLayout.GlassShape hub = liquidGlassHost.obtainShape();
-			hub.set(cx - hubR, cy - hubR, cx + hubR, cy + hubR,
-					hubR, currentPieAlpha * 0.92f, true);
-			out.add(hub);
 		} else if (mode == MODE_LIST && currentListAlpha > 0.01f &&
 				(currentListAlpha < 0.995f || isDraggingDownList())) {
 			boolean slideAnim = prefs.listAnimationAppearance() ==
